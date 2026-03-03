@@ -1,0 +1,933 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Saturn Storm Simulator</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #000; overflow: hidden; font-family: 'Segoe UI', system-ui, sans-serif; color: #e0d0a0; }
+  canvas { display: block; }
+
+  /* ── HUD Overlay ── */
+  #hud {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    pointer-events: none; z-index: 10;
+  }
+  #title-bar {
+    position: absolute; top: 18px; left: 50%; transform: translateX(-50%);
+    text-align: center; text-shadow: 0 0 20px rgba(255,200,80,.6);
+  }
+  #title-bar h1 { font-size: 22px; letter-spacing: 4px; font-weight: 300; color: #ffd080; }
+  #title-bar .sub { font-size: 11px; opacity: .55; letter-spacing: 2px; margin-top: 2px; }
+
+  /* Telemetry readouts */
+  #telemetry {
+    position: absolute; top: 18px; right: 24px; font-size: 11px;
+    line-height: 1.7; opacity: .7; text-align: right; font-family: 'Courier New', monospace;
+  }
+
+  /* Control panel */
+  #controls {
+    position: absolute; left: 20px; top: 50%; transform: translateY(-50%);
+    pointer-events: all; background: rgba(10,8,4,.75);
+    border: 1px solid rgba(255,200,80,.15); border-radius: 10px;
+    padding: 18px 16px; width: 240px; backdrop-filter: blur(8px);
+  }
+  #controls h2 {
+    font-size: 11px; letter-spacing: 3px; text-transform: uppercase;
+    color: #ffa040; margin-bottom: 14px; font-weight: 400;
+    border-bottom: 1px solid rgba(255,200,80,.15); padding-bottom: 8px;
+  }
+  .ctrl-group { margin-bottom: 12px; }
+  .ctrl-group label {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 10.5px; letter-spacing: 1px; text-transform: uppercase; opacity: .8;
+    margin-bottom: 4px;
+  }
+  .ctrl-group label span { color: #ffc060; font-family: 'Courier New', monospace; }
+  input[type=range] {
+    -webkit-appearance: none; width: 100%; height: 4px; border-radius: 2px;
+    background: rgba(255,200,80,.15); outline: none;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%;
+    background: #ffa040; cursor: pointer; box-shadow: 0 0 8px rgba(255,160,40,.5);
+  }
+  .btn-row { display: flex; gap: 6px; margin-top: 14px; }
+  .btn {
+    flex: 1; padding: 7px 0; text-align: center; font-size: 10px;
+    letter-spacing: 2px; text-transform: uppercase; border: 1px solid rgba(255,200,80,.25);
+    border-radius: 5px; background: rgba(255,160,40,.08); cursor: pointer;
+    color: #ffc060; transition: all .2s;
+  }
+  .btn:hover { background: rgba(255,160,40,.2); border-color: rgba(255,200,80,.5); }
+  .btn.active { background: rgba(255,160,40,.3); border-color: #ffa040; }
+
+  /* Toggle switches */
+  .toggle-row {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 10px;
+  }
+  .toggle-row span { font-size: 10.5px; letter-spacing: 1px; text-transform: uppercase; opacity: .8; }
+  .toggle {
+    width: 36px; height: 18px; border-radius: 9px; cursor: pointer;
+    background: rgba(255,200,80,.15); position: relative; transition: background .2s;
+  }
+  .toggle.on { background: rgba(255,160,40,.5); }
+  .toggle::after {
+    content: ''; position: absolute; top: 2px; left: 2px;
+    width: 14px; height: 14px; border-radius: 50%;
+    background: #ffa040; transition: left .2s;
+  }
+  .toggle.on::after { left: 20px; }
+
+  /* Bottom info bar */
+  #info-bar {
+    position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
+    font-size: 10px; opacity: .4; letter-spacing: 1.5px;
+  }
+
+  /* Lightning flash overlay */
+  #flash {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    background: rgba(200,180,255,.08); opacity: 0; transition: opacity .05s;
+    pointer-events: none; z-index: 5;
+  }
+</style>
+</head>
+<body>
+
+<div id="flash"></div>
+
+<div id="hud">
+  <div id="title-bar">
+    <h1>SATURN STORM SIMULATOR</h1>
+    <div class="sub">CASSINI-HUYGENS ATMOSPHERIC MODEL</div>
+  </div>
+
+  <div id="telemetry">
+    <div>WIND SPEED: <span id="t-wind">1200</span> km/h</div>
+    <div>VORTEX COUNT: <span id="t-vortex">0</span></div>
+    <div>LIGHTNING RATE: <span id="t-lightning">0</span>/s</div>
+    <div>ELAPSED: <span id="t-time">0.0</span> Saturn days</div>
+    <div>TEMP GRADIENT: <span id="t-temp">0</span> K</div>
+  </div>
+
+  <div id="controls">
+    <h2>Atmospheric Controls</h2>
+
+    <div class="ctrl-group">
+      <label>Wind Speed <span id="v-wind">1200</span> km/h</label>
+      <input type="range" id="s-wind" min="100" max="1800" value="1200" step="10">
+    </div>
+    <div class="ctrl-group">
+      <label>Rotation Rate <span id="v-rot">100</span>%</label>
+      <input type="range" id="s-rot" min="10" max="300" value="100" step="5">
+    </div>
+    <div class="ctrl-group">
+      <label>Storm Energy <span id="v-energy">60</span>%</label>
+      <input type="range" id="s-energy" min="0" max="100" value="60" step="1">
+    </div>
+    <div class="ctrl-group">
+      <label>Temp Gradient <span id="v-temp">50</span> K</label>
+      <input type="range" id="s-temp" min="0" max="120" value="50" step="1">
+    </div>
+    <div class="ctrl-group">
+      <label>Cloud Depth <span id="v-depth">70</span>%</label>
+      <input type="range" id="s-depth" min="10" max="100" value="70" step="1">
+    </div>
+    <div class="ctrl-group">
+      <label>Time Warp <span id="v-timewarp">1</span>x</label>
+      <input type="range" id="s-timewarp" min="1" max="200" value="1" step="1">
+    </div>
+
+    <div class="toggle-row">
+      <span>Hexagonal Jet</span>
+      <div class="toggle on" id="tog-hex" onclick="this.classList.toggle('on')"></div>
+    </div>
+    <div class="toggle-row">
+      <span>Lightning</span>
+      <div class="toggle on" id="tog-lightning" onclick="this.classList.toggle('on')"></div>
+    </div>
+    <div class="toggle-row">
+      <span>Great White Spot</span>
+      <div class="toggle" id="tog-gws" onclick="this.classList.toggle('on')"></div>
+    </div>
+
+    <div class="btn-row">
+      <div class="btn" id="btn-top" onclick="viewTop()">POLAR</div>
+      <div class="btn active" id="btn-eq" onclick="viewEquator()">EQUATOR</div>
+      <div class="btn" id="btn-close" onclick="viewClose()">CLOSE-UP</div>
+    </div>
+  </div>
+
+  <div id="info-bar">SCROLL TO ZOOM &middot; DRAG TO ORBIT &middot; KEYBOARD: H HEXAGON &middot; L LIGHTNING &middot; G GREAT WHITE SPOT</div>
+</div>
+
+<!-- Three.js from CDN -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+<script>
+/**
+ * ╔═══════════════════════════════════════════════════════════════╗
+ * ║              SATURN STORM SIMULATOR                         ║
+ * ║  Physics Approximations & Scientific Notes:                 ║
+ * ║                                                             ║
+ * ║  1. ZONAL WINDS: Saturn's atmosphere exhibits strong        ║
+ * ║     latitude-dependent zonal winds. Equatorial jets reach   ║
+ * ║     ~1,800 km/h (500 m/s). We model this with a sinusoidal ║
+ * ║     velocity profile varying with latitude: v(θ) ~ cos(nθ) ║
+ * ║     approximating alternating prograde/retrograde jets.     ║
+ * ║                                                             ║
+ * ║  2. HEXAGONAL POLAR VORTEX: Saturn's north pole features    ║
+ * ║     a persistent hexagonal wave pattern at ~78°N, first     ║
+ * ║     observed by Voyager (1981) and studied by Cassini.      ║
+ * ║     It arises from Rossby wave instabilities in a           ║
+ * ║     fast-moving jet stream. We approximate with a           ║
+ * ║     cos(6θ) perturbation on the polar jet boundary.         ║
+ * ║                                                             ║
+ * ║  3. GREAT WHITE SPOTS: Saturn experiences periodic (~30yr)  ║
+ * ║     planet-encircling storms. Modeled as a convective       ║
+ * ║     plume that grows, spreads zonally, and develops         ║
+ * ║     complex vortex structure over simulated Saturn-days.    ║
+ * ║                                                             ║
+ * ║  4. LIGHTNING: Saturn lightning (Saturn Electrostatic       ║
+ * ║     Discharges, SEDs) occurs in deep H2-He clouds.         ║
+ * ║     Flashes are ~10,000x more energetic than Earth's.      ║
+ * ║     We simulate as bright transient flashes in storms.      ║
+ * ║                                                             ║
+ * ║  5. CLOUD LAYERS: Saturn's atmosphere has NH3 ice clouds    ║
+ * ║     (top), NH4SH clouds (middle), and H2O ice (deep).      ║
+ * ║     Golden color from phosphine & hydrocarbon hazes.        ║
+ * ║     Modeled with layered noise at different frequencies.    ║
+ * ║                                                             ║
+ * ║  6. DIFFERENTIAL ROTATION: Equatorial regions rotate        ║
+ * ║     faster than polar regions (10h 14m vs 10h 39m),        ║
+ * ║     creating shear that drives storm formation.             ║
+ * ╚═══════════════════════════════════════════════════════════════╝
+ */
+
+// ─── SCENE SETUP ───
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(0, 0.5, 3.2);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+document.body.appendChild(renderer.domElement);
+
+// ─── PARAMETERS ───
+const params = {
+  windSpeed: 1200,    // km/h (max ~1800 on Saturn)
+  rotRate: 1.0,       // multiplier
+  stormEnergy: 0.6,   // 0-1
+  tempGradient: 50,   // Kelvin
+  cloudDepth: 0.7,    // 0-1
+  timeWarp: 1,
+  hexagon: true,
+  lightning: true,
+  greatWhiteSpot: false,
+  gwsAge: 0           // evolution parameter
+};
+
+// ─── ATMOSPHERIC SHELL SHADER ───
+// The core visual: a sphere with animated procedural atmosphere
+const atmosphereVert = `
+  varying vec2 vUv;
+  varying vec3 vNormal;
+  varying vec3 vPosition;
+  varying float vLatitude;
+
+  void main() {
+    vUv = uv;
+    vNormal = normalize(normalMatrix * normal);
+    vPosition = position;
+    // Latitude: asin(y) for a unit sphere
+    vLatitude = asin(position.y / 1.0);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const atmosphereFrag = `
+  precision highp float;
+
+  uniform float uTime;
+  uniform float uWindSpeed;    // normalized 0-1
+  uniform float uRotRate;
+  uniform float uStormEnergy;
+  uniform float uTempGradient; // normalized 0-1
+  uniform float uCloudDepth;
+  uniform float uHexagon;
+  uniform float uGWS;
+  uniform float uGWSAge;
+  uniform vec2 uResolution;
+
+  varying vec2 vUv;
+  varying vec3 vNormal;
+  varying vec3 vPosition;
+  varying float vLatitude;
+
+  // ── Noise functions ──
+  // Simplex-like hash for procedural generation
+  vec3 mod289(vec3 x) { return x - floor(x * (1.0/289.0)) * 289.0; }
+  vec4 mod289(vec4 x) { return x - floor(x * (1.0/289.0)) * 289.0; }
+  vec4 permute(vec4 x) { return mod289(((x*34.0)+1.0)*x); }
+  vec4 taylorInvSqrt(vec4 r) { return 1.79284291400159 - 0.85373472095314 * r; }
+
+  // 3D Simplex noise
+  float snoise(vec3 v) {
+    const vec2 C = vec2(1.0/6.0, 1.0/3.0);
+    const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);
+    vec3 i  = floor(v + dot(v, C.yyy));
+    vec3 x0 = v - i + dot(i, C.xxx);
+    vec3 g = step(x0.yzx, x0.xyz);
+    vec3 l = 1.0 - g;
+    vec3 i1 = min(g.xyz, l.zxy);
+    vec3 i2 = max(g.xyz, l.zxy);
+    vec3 x1 = x0 - i1 + C.xxx;
+    vec3 x2 = x0 - i2 + C.yyy;
+    vec3 x3 = x0 - D.yyy;
+    i = mod289(i);
+    vec4 p = permute(permute(permute(
+      i.z + vec4(0.0, i1.z, i2.z, 1.0))
+      + i.y + vec4(0.0, i1.y, i2.y, 1.0))
+      + i.x + vec4(0.0, i1.x, i2.x, 1.0));
+    float n_ = 0.142857142857;
+    vec3 ns = n_ * D.wyz - D.xzx;
+    vec4 j = p - 49.0 * floor(p * ns.z * ns.z);
+    vec4 x_ = floor(j * ns.z);
+    vec4 y_ = floor(j - 7.0 * x_);
+    vec4 x = x_ * ns.x + ns.yyyy;
+    vec4 y = y_ * ns.x + ns.yyyy;
+    vec4 h = 1.0 - abs(x) - abs(y);
+    vec4 b0 = vec4(x.xy, y.xy);
+    vec4 b1 = vec4(x.zw, y.zw);
+    vec4 s0 = floor(b0)*2.0 + 1.0;
+    vec4 s1 = floor(b1)*2.0 + 1.0;
+    vec4 sh = -step(h, vec4(0.0));
+    vec4 a0 = b0.xzyw + s0.xzyw*sh.xxyy;
+    vec4 a1 = b1.xzyw + s1.xzyw*sh.zzww;
+    vec3 p0 = vec3(a0.xy, h.x);
+    vec3 p1 = vec3(a0.zw, h.y);
+    vec3 p2 = vec3(a1.xy, h.z);
+    vec3 p3 = vec3(a1.zw, h.w);
+    vec4 norm = taylorInvSqrt(vec4(dot(p0,p0), dot(p1,p1), dot(p2,p2), dot(p3,p3)));
+    p0 *= norm.x; p1 *= norm.y; p2 *= norm.z; p3 *= norm.w;
+    vec4 m = max(0.6 - vec4(dot(x0,x0), dot(x1,x1), dot(x2,x2), dot(x3,x3)), 0.0);
+    m = m * m;
+    return 42.0 * dot(m*m, vec4(dot(p0,x0), dot(p1,x1), dot(p2,x2), dot(p3,x3)));
+  }
+
+  // Fractal Brownian Motion for layered cloud detail
+  float fbm(vec3 p, int octaves) {
+    float v = 0.0, a = 0.5;
+    vec3 shift = vec3(100.0);
+    for (int i = 0; i < 8; i++) {
+      if (i >= octaves) break;
+      v += a * snoise(p);
+      p = p * 2.0 + shift;
+      a *= 0.5;
+    }
+    return v;
+  }
+
+  // ── Zonal wind profile ──
+  // Saturn has alternating east-west jets at different latitudes.
+  // Equatorial superrotation is the dominant feature (~500 m/s prograde).
+  float zonalWind(float lat) {
+    float eq = cos(lat * 1.0) * 1.0;                    // strong equatorial jet
+    float bands = 0.3 * sin(lat * 12.0);                // alternating bands
+    float polar = -0.2 * smoothstep(1.0, 1.4, abs(lat)); // slower polar winds
+    return (eq + bands + polar) * uWindSpeed;
+  }
+
+  // ── Hexagonal polar vortex ──
+  // Rossby wave approximation: 6-fold azimuthal perturbation at ~78°N
+  float hexagonalBoundary(float lat, float lon) {
+    if (uHexagon < 0.5) return 0.0;
+    float polarLat = 1.2;  // ~69° in our coordinate system
+    float width = 0.08;
+    float hex = 0.06 * cos(6.0 * lon + uTime * 0.3); // 6-fold wave
+    float boundary = smoothstep(width, 0.0, abs(lat - polarLat - hex));
+    return boundary;
+  }
+
+  // ── Great White Spot ──
+  float greatWhiteSpot(float lat, float lon) {
+    if (uGWS < 0.5) return 0.0;
+    // GWS forms near ~40°N latitude, spreads zonally with age
+    float gwsLat = 0.65;  // ~37° equivalent
+    float spread = 0.15 + uGWSAge * 0.4;  // grows over time
+    float lonSpread = 0.3 + uGWSAge * 1.5; // spreads around planet
+    float centerLon = 2.0 + uTime * 0.1;
+
+    float latDist = (lat - gwsLat) / (spread * 0.5);
+    float lonDist = sin((lon - centerLon) * 0.5) / (lonSpread * 0.3);
+    float d = latDist * latDist + lonDist * lonDist;
+
+    // Turbulent internal structure
+    float turb = fbm(vec3(lon * 3.0, lat * 8.0, uTime * 0.5), 4) * 0.5;
+    float spot = smoothstep(1.0, 0.0, d) * (0.8 + turb * 0.4);
+    return spot * min(uGWSAge * 3.0, 1.0);
+  }
+
+  void main() {
+    float lat = vLatitude;
+    float lon = atan(vPosition.x, vPosition.z);  // longitude
+    float t = uTime;
+
+    // ── Differential rotation ──
+    // Equatorial regions rotate faster, creating wind shear
+    float windOffset = zonalWind(lat) * t * 0.15;
+    float adjLon = lon + windOffset;
+
+    // ── Multi-layer cloud structure ──
+    // Layer 1: Broad ammonia ice bands (top layer, large scale)
+    vec3 p1 = vec3(adjLon * 2.0, lat * 6.0, t * 0.02);
+    float layer1 = fbm(p1, 4) * 0.4;
+
+    // Layer 2: Ammonium hydrosulfide clouds (mid-level turbulence)
+    vec3 p2 = vec3(adjLon * 5.0 + 50.0, lat * 10.0, t * 0.04);
+    float layer2 = fbm(p2, 5) * 0.3 * uCloudDepth;
+
+    // Layer 3: Deep water ice clouds (fine detail, fast shear)
+    vec3 p3 = vec3(adjLon * 12.0 + 100.0, lat * 15.0, t * 0.08);
+    float layer3 = fbm(p3, 6) * 0.15 * uCloudDepth;
+
+    // ── Band structure ──
+    // Saturn's cloud bands are caused by latitudinal variation in composition
+    float bandFreq = 8.0;
+    float bands = sin(lat * bandFreq * 3.14159) * 0.15;
+    float bandSharp = pow(abs(sin(lat * bandFreq * 3.14159 * 0.5)), 3.0) * 0.1;
+
+    // ── Storm vortices ──
+    // Anticyclonic storms (like the Great Red Spot analog on Saturn)
+    float storms = 0.0;
+    for (int i = 0; i < 5; i++) {
+      float sLat = sin(float(i) * 2.31 + 0.5) * 0.8;
+      float sLon = float(i) * 1.26 + t * (0.05 + float(i) * 0.01);
+      float sSize = 0.1 + float(i) * 0.03;
+
+      float dx = sin(adjLon - sLon) / sSize;
+      float dy = (lat - sLat) / (sSize * 0.5);
+      float d = dx*dx + dy*dy;
+
+      // Rotating vortex structure
+      float angle = atan(dy, dx) + t * 2.0 * (1.0 + float(i) * 0.3);
+      float spiral = sin(angle * 3.0 + sqrt(d) * 8.0) * 0.3;
+
+      float vortex = smoothstep(1.0, 0.0, d) * (0.3 + spiral * 0.15);
+      storms += vortex * uStormEnergy;
+    }
+
+    // ── Hexagonal polar jet ──
+    float hex = hexagonalBoundary(lat, adjLon);
+
+    // Inside the hexagon - distinct darker region with its own circulation
+    float hexInner = 0.0;
+    if (lat > 1.0) {
+      float polarAngle = atan(vPosition.x, vPosition.z);
+      float polarR = acos(abs(vPosition.y)) * 4.0;
+      float polarVort = snoise(vec3(polarAngle * 3.0 + t * 1.5, polarR * 2.0, t * 0.3));
+      hexInner = smoothstep(1.0, 1.35, lat) * polarVort * 0.3;
+    }
+
+    // ── Great White Spot ──
+    float gws = greatWhiteSpot(lat, adjLon);
+
+    // ── Combine all layers ──
+    float clouds = layer1 + layer2 + layer3 + bands + bandSharp + storms + hexInner;
+
+    // ── Color palette ──
+    // Saturn's golden hue comes from phosphine (PH3) and hydrocarbon hazes
+    vec3 baseGold = vec3(0.82, 0.68, 0.38);     // warm golden base
+    vec3 darkBand = vec3(0.55, 0.42, 0.22);      // darker ammonia bands
+    vec3 lightBand = vec3(0.92, 0.80, 0.52);     // brighter zones
+    vec3 stormColor = vec3(0.95, 0.85, 0.60);    // bright convective storms
+    vec3 hexColor = vec3(0.45, 0.55, 0.65);      // bluish hexagon interior
+    vec3 gwsColor = vec3(1.0, 0.95, 0.85);       // bright white storm
+
+    // Temperature gradient affects coloring
+    // Warmer equator = slightly more golden, cooler poles = more muted
+    float tempFactor = uTempGradient;
+    vec3 tempTint = mix(vec3(0.7, 0.65, 0.55), vec3(0.95, 0.75, 0.4),
+                        (1.0 - abs(lat) * 0.6) * tempFactor);
+
+    // Build final color
+    float bandMix = smoothstep(-0.1, 0.1, sin(lat * bandFreq * 3.14159));
+    vec3 bandColor = mix(darkBand, lightBand, bandMix);
+    vec3 color = mix(bandColor, baseGold, 0.3);
+
+    // Add cloud detail
+    color += clouds * 0.15;
+
+    // Apply temperature tint
+    color *= tempTint;
+
+    // Storm brightening
+    color = mix(color, stormColor, storms * 0.5);
+
+    // Hexagon coloring
+    color = mix(color, hexColor, hex * 0.5);
+    color = mix(color, hexColor * 0.7, hexInner * 0.3);
+
+    // Great White Spot
+    color = mix(color, gwsColor, gws * 0.7);
+
+    // ── Limb darkening ──
+    // Atmospheric scattering causes edges to appear darker
+    float fresnel = 1.0 - max(dot(vNormal, vec3(0.0, 0.0, 1.0)), 0.0);
+    float limb = pow(fresnel, 2.0);
+    color *= (1.0 - limb * 0.6);
+
+    // Atmospheric haze at the limb
+    vec3 hazeColor = vec3(0.7, 0.6, 0.45);
+    color = mix(color, hazeColor, limb * 0.3);
+
+    // Subtle subsurface glow from deeper atmospheric layers
+    float glow = pow(fresnel, 4.0) * 0.15 * uCloudDepth;
+    color += vec3(0.8, 0.5, 0.2) * glow;
+
+    gl_FragColor = vec4(color, 1.0);
+  }
+`;
+
+// ─── RING SHADER ───
+const ringVert = `
+  varying vec2 vUv;
+  varying vec3 vWorldPos;
+  void main() {
+    vUv = uv;
+    vWorldPos = (modelMatrix * vec4(position, 1.0)).xyz;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const ringFrag = `
+  precision highp float;
+  uniform float uTime;
+  varying vec2 vUv;
+
+  float hash(float n) { return fract(sin(n) * 43758.5453123); }
+
+  void main() {
+    float r = length(vUv - 0.5) * 2.0;
+
+    // Ring structure: multiple gaps and density variations
+    float ring = 0.0;
+    float innerEdge = 0.35;
+    float outerEdge = 0.95;
+
+    if (r > innerEdge && r < outerEdge) {
+      float t = (r - innerEdge) / (outerEdge - innerEdge);
+
+      // Cassini Division (~0.55)
+      float cassini = 1.0 - smoothstep(0.0, 0.02, abs(t - 0.52));
+
+      // Ring density profile with fine structure
+      float density = 0.6;
+      density += sin(t * 80.0) * 0.05;  // fine ringlets
+      density += sin(t * 30.0) * 0.1;   // medium structure
+      density *= smoothstep(0.0, 0.05, t); // inner fade
+      density *= smoothstep(0.0, 0.05, 1.0 - t); // outer fade
+      density *= (1.0 - cassini * 0.85); // Cassini division
+
+      // B ring is brightest
+      density *= 1.0 + smoothstep(0.2, 0.4, t) * 0.3 * smoothstep(0.55, 0.45, t);
+
+      ring = density;
+    }
+
+    vec3 color = vec3(0.85, 0.75, 0.6) * ring;
+    float alpha = ring * 0.7;
+
+    gl_FragColor = vec4(color, alpha);
+  }
+`;
+
+// ─── LIGHTNING SHADER (billboarded sprites) ───
+const lightningVert = `
+  attribute float size;
+  attribute float brightness;
+  varying float vBrightness;
+  void main() {
+    vBrightness = brightness;
+    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+    gl_PointSize = size * (200.0 / -mvPos.z);
+    gl_Position = projectionMatrix * mvPos;
+  }
+`;
+
+const lightningFrag = `
+  precision highp float;
+  varying float vBrightness;
+  void main() {
+    float d = length(gl_PointCoord - 0.5) * 2.0;
+    float glow = exp(-d * d * 3.0) * vBrightness;
+    vec3 color = mix(vec3(0.8, 0.7, 1.0), vec3(1.0, 1.0, 1.0), glow);
+    gl_FragColor = vec4(color * glow, glow);
+  }
+`;
+
+// ─── CREATE SATURN ───
+const saturnGeo = new THREE.SphereGeometry(1, 128, 96);
+const saturnMat = new THREE.ShaderMaterial({
+  vertexShader: atmosphereVert,
+  fragmentShader: atmosphereFrag,
+  uniforms: {
+    uTime: { value: 0 },
+    uWindSpeed: { value: 0.67 },
+    uRotRate: { value: 1.0 },
+    uStormEnergy: { value: 0.6 },
+    uTempGradient: { value: 0.42 },
+    uCloudDepth: { value: 0.7 },
+    uHexagon: { value: 1.0 },
+    uGWS: { value: 0.0 },
+    uGWSAge: { value: 0.0 },
+    uResolution: { value: new THREE.Vector2(innerWidth, innerHeight) }
+  }
+});
+const saturn = new THREE.Mesh(saturnGeo, saturnMat);
+// Saturn's oblateness (~10% flatter at poles due to rapid rotation)
+saturn.scale.set(1, 0.91, 1);
+scene.add(saturn);
+
+// ─── ATMOSPHERIC GLOW ───
+const glowGeo = new THREE.SphereGeometry(1.08, 64, 48);
+const glowMat = new THREE.ShaderMaterial({
+  vertexShader: `
+    varying vec3 vNormal;
+    void main() {
+      vNormal = normalize(normalMatrix * normal);
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    varying vec3 vNormal;
+    void main() {
+      float intensity = pow(0.65 - dot(vNormal, vec3(0,0,1)), 2.5);
+      vec3 color = vec3(0.85, 0.65, 0.3) * intensity * 0.4;
+      gl_FragColor = vec4(color, intensity * 0.3);
+    }
+  `,
+  transparent: true,
+  blending: THREE.AdditiveBlending,
+  side: THREE.BackSide,
+  depthWrite: false
+});
+const glow = new THREE.Mesh(glowGeo, glowMat);
+glow.scale.set(1, 0.91, 1);
+scene.add(glow);
+
+// ─── RINGS ───
+const ringGeo = new THREE.PlaneGeometry(4, 4, 1, 1);
+const ringMat = new THREE.ShaderMaterial({
+  vertexShader: ringVert,
+  fragmentShader: ringFrag,
+  uniforms: { uTime: { value: 0 } },
+  transparent: true,
+  side: THREE.DoubleSide,
+  depthWrite: false,
+  blending: THREE.NormalBlending
+});
+const rings = new THREE.Mesh(ringGeo, ringMat);
+rings.rotation.x = -Math.PI * 0.5;
+rings.position.y = 0;
+scene.add(rings);
+
+// ─── LIGHTNING SYSTEM ───
+const MAX_LIGHTNING = 60;
+const lPositions = new Float32Array(MAX_LIGHTNING * 3);
+const lSizes = new Float32Array(MAX_LIGHTNING);
+const lBrightness = new Float32Array(MAX_LIGHTNING);
+const lLife = new Float32Array(MAX_LIGHTNING);
+
+for (let i = 0; i < MAX_LIGHTNING; i++) {
+  lPositions[i * 3] = 0;
+  lPositions[i * 3 + 1] = 0;
+  lPositions[i * 3 + 2] = 0;
+  lSizes[i] = 0;
+  lBrightness[i] = 0;
+  lLife[i] = 0;
+}
+
+const lGeo = new THREE.BufferGeometry();
+lGeo.setAttribute('position', new THREE.BufferAttribute(lPositions, 3));
+lGeo.setAttribute('size', new THREE.BufferAttribute(lSizes, 1));
+lGeo.setAttribute('brightness', new THREE.BufferAttribute(lBrightness, 1));
+
+const lMat = new THREE.ShaderMaterial({
+  vertexShader: lightningVert,
+  fragmentShader: lightningFrag,
+  transparent: true,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+  depthTest: true
+});
+const lightningPoints = new THREE.Points(lGeo, lMat);
+scene.add(lightningPoints);
+
+// ─── STARFIELD ───
+const starCount = 2000;
+const starGeo = new THREE.BufferGeometry();
+const starPos = new Float32Array(starCount * 3);
+for (let i = 0; i < starCount; i++) {
+  const theta = Math.random() * Math.PI * 2;
+  const phi = Math.acos(2 * Math.random() - 1);
+  const r = 30 + Math.random() * 20;
+  starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+  starPos[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
+  starPos[i * 3 + 2] = r * Math.cos(phi);
+}
+starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+const starMat = new THREE.PointsMaterial({
+  color: 0xffeedd, size: 0.08, sizeAttenuation: true, transparent: true, opacity: 0.8
+});
+scene.add(new THREE.Points(starGeo, starMat));
+
+// ─── LIGHTING ───
+const sunLight = new THREE.DirectionalLight(0xfff0d0, 1.5);
+sunLight.position.set(5, 2, 3);
+scene.add(sunLight);
+scene.add(new THREE.AmbientLight(0x302010, 0.4));
+
+// ─── CAMERA CONTROLS (simple orbit) ───
+let camTheta = 0, camPhi = 0.15, camDist = 3.2;
+let targetTheta = 0, targetPhi = 0.15, targetDist = 3.2;
+let isDragging = false, lastMouse = { x: 0, y: 0 };
+
+renderer.domElement.addEventListener('mousedown', e => {
+  isDragging = true;
+  lastMouse = { x: e.clientX, y: e.clientY };
+});
+addEventListener('mouseup', () => isDragging = false);
+addEventListener('mousemove', e => {
+  if (!isDragging) return;
+  targetTheta -= (e.clientX - lastMouse.x) * 0.005;
+  targetPhi += (e.clientY - lastMouse.y) * 0.005;
+  targetPhi = Math.max(-1.4, Math.min(1.4, targetPhi));
+  lastMouse = { x: e.clientX, y: e.clientY };
+});
+renderer.domElement.addEventListener('wheel', e => {
+  targetDist += e.deltaY * 0.002;
+  targetDist = Math.max(1.5, Math.min(8, targetDist));
+});
+
+// Touch support
+renderer.domElement.addEventListener('touchstart', e => {
+  if (e.touches.length === 1) {
+    isDragging = true;
+    lastMouse = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  }
+});
+addEventListener('touchend', () => isDragging = false);
+addEventListener('touchmove', e => {
+  if (!isDragging || e.touches.length !== 1) return;
+  targetTheta -= (e.touches[0].clientX - lastMouse.x) * 0.005;
+  targetPhi += (e.touches[0].clientY - lastMouse.y) * 0.005;
+  targetPhi = Math.max(-1.4, Math.min(1.4, targetPhi));
+  lastMouse = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+});
+
+// ─── VIEW PRESETS ───
+function viewTop() {
+  targetPhi = 1.35; targetDist = 2.5; targetTheta = 0;
+  document.querySelectorAll('.btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('btn-top').classList.add('active');
+}
+function viewEquator() {
+  targetPhi = 0.15; targetDist = 3.2; targetTheta = 0;
+  document.querySelectorAll('.btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('btn-eq').classList.add('active');
+}
+function viewClose() {
+  targetPhi = 0.3; targetDist = 1.8; targetTheta = 0.5;
+  document.querySelectorAll('.btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('btn-close').classList.add('active');
+}
+
+// ─── SLIDER BINDINGS ───
+const sliders = {
+  wind: document.getElementById('s-wind'),
+  rot: document.getElementById('s-rot'),
+  energy: document.getElementById('s-energy'),
+  temp: document.getElementById('s-temp'),
+  depth: document.getElementById('s-depth'),
+  timewarp: document.getElementById('s-timewarp')
+};
+
+Object.entries(sliders).forEach(([key, el]) => {
+  el.addEventListener('input', () => {
+    const v = parseFloat(el.value);
+    document.getElementById('v-' + key).textContent =
+      key === 'timewarp' ? v :
+      key === 'wind' ? v :
+      key === 'rot' ? v :
+      key === 'temp' ? v :
+      v;
+    switch (key) {
+      case 'wind': params.windSpeed = v; break;
+      case 'rot': params.rotRate = v / 100; break;
+      case 'energy': params.stormEnergy = v / 100; break;
+      case 'temp': params.tempGradient = v; break;
+      case 'depth': params.cloudDepth = v / 100; break;
+      case 'timewarp': params.timeWarp = v; break;
+    }
+  });
+});
+
+// ─── KEYBOARD SHORTCUTS ───
+addEventListener('keydown', e => {
+  switch (e.key.toLowerCase()) {
+    case 'h':
+      document.getElementById('tog-hex').classList.toggle('on');
+      params.hexagon = document.getElementById('tog-hex').classList.contains('on');
+      break;
+    case 'l':
+      document.getElementById('tog-lightning').classList.toggle('on');
+      params.lightning = document.getElementById('tog-lightning').classList.contains('on');
+      break;
+    case 'g':
+      document.getElementById('tog-gws').classList.toggle('on');
+      params.greatWhiteSpot = document.getElementById('tog-gws').classList.contains('on');
+      break;
+  }
+});
+
+// ─── ANIMATION LOOP ───
+let elapsed = 0;
+let lightningTimer = 0;
+let activeLightning = 0;
+const flashEl = document.getElementById('flash');
+
+function spawnLightning() {
+  // Find dead lightning
+  for (let i = 0; i < MAX_LIGHTNING; i++) {
+    if (lLife[i] <= 0) {
+      // Place on the surface in storm regions
+      const lat = (Math.random() - 0.5) * 2.5;
+      const lon = Math.random() * Math.PI * 2;
+      const r = 1.02;
+      lPositions[i * 3] = r * Math.cos(lat) * Math.sin(lon);
+      lPositions[i * 3 + 1] = r * Math.sin(lat) * 0.91;
+      lPositions[i * 3 + 2] = r * Math.cos(lat) * Math.cos(lon);
+      lSizes[i] = 1.5 + Math.random() * 3.0;
+      lBrightness[i] = 0.5 + Math.random() * 0.5;
+      lLife[i] = 0.05 + Math.random() * 0.15;
+      activeLightning++;
+      // Flash effect
+      if (Math.random() < 0.3) {
+        flashEl.style.opacity = '1';
+        setTimeout(() => flashEl.style.opacity = '0', 50);
+      }
+      return;
+    }
+  }
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+
+  const dt = 1 / 60;
+  const simDt = dt * params.timeWarp;
+  elapsed += simDt;
+
+  // Read toggles
+  params.hexagon = document.getElementById('tog-hex').classList.contains('on');
+  params.lightning = document.getElementById('tog-lightning').classList.contains('on');
+  params.greatWhiteSpot = document.getElementById('tog-gws').classList.contains('on');
+
+  // GWS evolution
+  if (params.greatWhiteSpot) {
+    params.gwsAge = Math.min(params.gwsAge + simDt * 0.01, 1.0);
+  } else {
+    params.gwsAge = Math.max(params.gwsAge - simDt * 0.02, 0.0);
+  }
+
+  // Update uniforms
+  const u = saturnMat.uniforms;
+  u.uTime.value = elapsed * 0.3 * params.rotRate;
+  u.uWindSpeed.value = params.windSpeed / 1800;
+  u.uRotRate.value = params.rotRate;
+  u.uStormEnergy.value = params.stormEnergy;
+  u.uTempGradient.value = params.tempGradient / 120;
+  u.uCloudDepth.value = params.cloudDepth;
+  u.uHexagon.value = params.hexagon ? 1.0 : 0.0;
+  u.uGWS.value = params.greatWhiteSpot || params.gwsAge > 0.01 ? 1.0 : 0.0;
+  u.uGWSAge.value = params.gwsAge;
+
+  ringMat.uniforms.uTime.value = elapsed * 0.1;
+
+  // Saturn body rotation
+  saturn.rotation.y = elapsed * 0.05 * params.rotRate;
+  glow.rotation.y = saturn.rotation.y;
+
+  // Ring tilt (Saturn's axial tilt is ~26.7°)
+  rings.rotation.x = -Math.PI * 0.5;
+  rings.rotation.z = 0.05;
+
+  // Lightning updates
+  if (params.lightning) {
+    lightningTimer += simDt;
+    const rate = 2 + params.stormEnergy * 15;
+    if (lightningTimer > 1 / rate) {
+      lightningTimer = 0;
+      spawnLightning();
+    }
+  }
+
+  activeLightning = 0;
+  for (let i = 0; i < MAX_LIGHTNING; i++) {
+    if (lLife[i] > 0) {
+      lLife[i] -= dt;
+      lBrightness[i] *= 0.85; // rapid decay
+      if (lLife[i] <= 0) {
+        lBrightness[i] = 0;
+        lSizes[i] = 0;
+      } else {
+        activeLightning++;
+      }
+    }
+  }
+  lGeo.attributes.position.needsUpdate = true;
+  lGeo.attributes.size.needsUpdate = true;
+  lGeo.attributes.brightness.needsUpdate = true;
+
+  // Smooth camera
+  camTheta += (targetTheta - camTheta) * 0.05;
+  camPhi += (targetPhi - camPhi) * 0.05;
+  camDist += (targetDist - camDist) * 0.05;
+
+  camera.position.x = camDist * Math.cos(camPhi) * Math.sin(camTheta);
+  camera.position.y = camDist * Math.sin(camPhi);
+  camera.position.z = camDist * Math.cos(camPhi) * Math.cos(camTheta);
+  camera.lookAt(0, 0, 0);
+
+  // Update telemetry
+  const saturnDays = elapsed / (10.7 * 3600 / 3600); // simplified
+  document.getElementById('t-wind').textContent = params.windSpeed;
+  document.getElementById('t-vortex').textContent = 5 + Math.floor(params.stormEnergy * 8);
+  document.getElementById('t-lightning').textContent = params.lightning ?
+    Math.floor(2 + params.stormEnergy * 15) : 0;
+  document.getElementById('t-time').textContent = (elapsed * 0.01).toFixed(1);
+  document.getElementById('t-temp').textContent = params.tempGradient;
+
+  renderer.render(scene, camera);
+}
+
+// Handle resize
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  saturnMat.uniforms.uResolution.value.set(innerWidth, innerHeight);
+});
+
+animate();
+</script>
+</body>
+</html>
